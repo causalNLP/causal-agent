@@ -116,23 +116,26 @@ def estimate_aipw(df: pd.DataFrame, treatment: str, outcome: str,
     m0, m1, e, folds = _crossfit_nuisance(x, w, y, n_splits, random_state,
                                           propensity_clip, outcome_model, propensity_model)
     if target == "ATE":
-        influence = m1 - m0 + w * (y - m1) / e - (1 - w) * (y - m0) / (1 - e)
-        effect = float(np.mean(influence))
+        psi = m1 - m0 + w * (y - m1) / e - (1 - w) * (y - m0) / (1 - e)
+        effect = float(np.mean(psi))
+        centered_influence = psi - effect
     elif target == "ATT":
-        treated = w == 1
-        influence = m1[treated] - m0[treated] + (1 - e[treated]) / e[treated] * (y[treated] - m1[treated])
-        effect = float(np.mean(influence))
+        p_treated = float(np.mean(w))
+        psi = (w * (y - m0) - (1 - w) * e / (1 - e) * (y - m0)) / p_treated
+        effect = float(np.mean(psi))
+        centered_influence = psi - (w / p_treated) * effect
     else:
-        control = w == 0
-        influence = m1[control] - m0[control] - e[control] / (1 - e[control]) * (y[control] - m0[control])
-        effect = float(np.mean(influence))
+        p_control = float(np.mean(1 - w))
+        psi = (w * (1 - e) / e * (y - m1) + (1 - w) * (m1 - y)) / p_control
+        effect = float(np.mean(psi))
+        centered_influence = psi - ((1 - w) / p_control) * effect
     warnings = [
         "Exchangeability, consistency and correct covariate timing are substantive advisory assumptions.",
         "The confidence interval uses the empirical influence function and assumes independent observations.",
     ]
     if np.mean((e <= propensity_clip + 1e-12) | (e >= 1 - propensity_clip - 1e-12)) > 0.05:
         warnings.append("More than 5% of propensities hit clipping bounds; positivity is weak.")
-    result = _summary(effect, influence - effect, f"cross-fitted AIPW ({target})", data, w, e,
+    result = _summary(effect, centered_influence, f"cross-fitted AIPW ({target})", data, w, e,
                       warnings, {"target": target, "n_splits": folds, "propensity_clip": propensity_clip,
                                  "covariates": list(covariates)})
     result["diagnostics"]["estimand"] = target
